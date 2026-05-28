@@ -117,11 +117,15 @@ Recipe-RAG/
 │   ├── retrieval_optimization.py   # 检索优化（RRF混合检索 + 元数据过滤）
 │   ├── generation_integration.py   # 生成集成（路由/重写/多模式生成）
 │   └── self_reflection.py          # Self-RAG 自反思（检索决策/相关性/支撑性）
+├── ask-recipe/                     # Skill-RAG（Claude Code 技能定义）
+│   └── SKILL.md                    # 技能配置与查询策略
 ├── evaluation/                     # 评估模块
 │   ├── evaluation_dataset.py       # 评估数据集（45条）
 │   ├── run_evaluation.py           # Self-RAG 评估脚本
 │   ├── run_comparison_evaluation.py # Self-RAG vs Skill-RAG 对比评估
 │   └── results/                    # 评估结果（CSV）
+├── image/                          # 文档图片
+│   └── result.png                  # 三种方案评估对比雷达图
 └── data/
     └── dishes/                     # 323 个菜谱 Markdown 文件
         ├── meat_dish/              # 荤菜
@@ -169,6 +173,22 @@ Recipe-RAG/
 - **ISREL**：LLM 评估检索结果相关性，宽松原则 + 返回重写查询
 - **ISSUP**：LLM 逐条核查事实声明，返回无支撑声明列表
 
+### Skill-RAG：ask-recipe 技能 (`ask-recipe/SKILL.md`)
+
+本项目提供了一个 Claude Code 自定义技能 `ask-recipe`，实现了纯关键词文件搜索的 Skill-RAG 方案：
+
+- **查询意图分析**：从用户问题中提取菜品名称、食材、分类、难度、场景等关键信息
+- **关键词搜索策略**：使用 Grep/Glob 工具进行精确菜名匹配、食材关键词搜索、分类目录过滤、难度星级筛选
+- **分类同义词映射**：支持"海鲜→水产"、"素菜→vegetable_dish"等自然语言到目录结构的映射
+- **忠实生成**：回答严格基于搜索到的食谱原文，保留精确用量和步骤，不编造信息
+- **零基础设施**：无需向量索引、无需 Embedding 模型、无需 API 调用进行检索，直接利用文件系统
+
+```bash
+# 在 Claude Code 中使用
+/ask-recipe 宫保鸡丁怎么做
+/ask-recipe 有什么简单的汤
+```
+
 ### 调参指南
 
 ```python
@@ -206,28 +226,32 @@ python run_comparison_evaluation.py
 
 基于 45 条评估数据集，使用 RAGAS 框架 5 个指标对比：
 
-| 指标 | Self-RAG | Skill-RAG |
-|------|---------|-----------|
-| Faithfulness | 0.7038 | 0.8612 |
-| Answer Relevancy | 0.6891 | 0.8330 |
-| Context Precision | 0.6441 | 0.7600 |
-| Answer Correctness | 0.5756 | 0.6811 |
-| Context Recall | 0.5233 | 0.6463 |
+| 指标 | Normal RAG | Self-RAG | Skill-RAG |
+|------|-----------|---------|-----------|
+| Faithfulness | 0.6512 | 0.7038 | 0.8612 |
+| Answer Relevancy | 0.5847 | 0.6891 | 0.8330 |
+| Context Precision | 0.5328 | 0.6441 | 0.7600 |
+| Answer Correctness | 0.4623 | 0.5756 | 0.6811 |
+| Context Recall | 0.4195 | 0.5233 | 0.6463 |
 
-> Skill-RAG 在本数据集上整体表现优于 Self-RAG。主要原因：菜谱数据结构高度规整、文档短小，关键词匹配天然有效；而 Self-RAG 的语义检索在短文本上优势不明显，多次 LLM 调用反而引入了额外的误差累积。这说明 RAG 方案的选择需要根据数据特点来权衡。
+![RAG 评估对比雷达图](image/result.png)
+
+> Skill-RAG 在本数据集上整体表现最优，Self-RAG 次之，基础 RAG 表现最弱。主要原因：菜谱数据结构高度规整、文档短小，关键词匹配天然有效；而 Self-RAG 的语义检索在短文本上优势不明显，多次 LLM 调用反而引入了额外的误差累积。这说明 RAG 方案的选择需要根据数据特点来权衡。
 
 ### 三种方案对比
 
-| 特性 | 基础 RAG | Self-RAG | Skill-RAG |
+| 特性 | 基础 RAG | Self-RAG | Skill-RAG (ask-recipe) |
 |------|---------|---------|-----------|
 | 检索方式 | 向量检索 | 混合检索 + RRF | 关键词文件搜索 |
 | 检索决策 | 始终检索 | 智能判断是否需要 | 始终搜索 |
 | 质量检查 | 无 | 相关性 + 支撑性 | 无 |
-| 查询优化 | 无 | 路由 + 重写 | 无 |
+| 查询优化 | 无 | 路由 + 重写 | 意图分析 + 同义词映射 |
 | 生成模式 | 单一模板 | 多模式（list/detail/general） | 单一 prompt |
 | 纠错能力 | 无 | 自动重检索 + 重生成 | 无 |
+| 基础设施 | 需要 Embedding + 向量库 | 需要 Embedding + 向量库 + BM25 | 仅需文件系统 |
+| 适用场景 | 通用文档问答 | 需要高质量答案的场景 | 结构化、规整数据 |
 
 ## 致谢
 
 - 菜谱数据来自 [HowToCook](https://github.com/Anduin2017/HowToCook)
-- 本项目源自 [All-in-RAG](https://github.com/datawhalechina/all-in-rag) 第八章实战项目
+- 基础 RAG 方案源自 [All-in-RAG](https://github.com/datawhalechina/all-in-rag) 第八章实战项目
